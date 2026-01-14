@@ -6,6 +6,7 @@ import plotly.colors
 from pvlib.iotools import read_epw
 import io
 import os
+import tempfile
 import math # Needed for wind speed calculation (log)
 import numpy as np # For percentile calculation if needed
 
@@ -33,15 +34,24 @@ def hex_to_rgba(hex_color, alpha=0.2):
 @st.cache_data
 def load_epw_data(uploaded_file_content):
     """Reads EPW data from uploaded file content."""
+    temp_file_path = None
     try:
-        temp_file_path = "temp_epw_file.epw"
-        with open(temp_file_path, "wb") as f: f.write(uploaded_file_content)
-        data, meta = read_epw(temp_file_path)
-        os.remove(temp_file_path)
+        # Create a secure temporary file with automatic cleanup
+        fd, temp_file_path = tempfile.mkstemp(suffix=".epw", prefix="epw_upload_")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(uploaded_file_content)
+            data, meta = read_epw(temp_file_path)
+        finally:
+            # Ensure temp file is always removed
+            if temp_file_path and os.path.exists(temp_file_path):
+                os.remove(temp_file_path)
+
         required_columns = ['temp_air', 'wind_speed']
         if not all(col in data.columns for col in required_columns):
             missing = [col for col in required_columns if col not in data.columns]
-            st.error(f"EPW file is missing required columns: {missing}"); return None, None
+            st.error(f"EPW file is missing required columns: {missing}")
+            return None, None
         data = data[required_columns].copy()
         data['temp_air'] = pd.to_numeric(data['temp_air'], errors='coerce')
         data['wind_speed'] = pd.to_numeric(data['wind_speed'], errors='coerce')
@@ -49,7 +59,6 @@ def load_epw_data(uploaded_file_content):
         return data, meta
     except Exception as e:
         st.error(f"Error reading or parsing EPW file: {e}")
-        if os.path.exists("temp_epw_file.epw"): os.remove("temp_epw_file.epw")
         return None, None
 
 # --- File Uploader ---
